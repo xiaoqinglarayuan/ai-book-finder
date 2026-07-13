@@ -1,10 +1,11 @@
 from contextlib import asynccontextmanager
 from http.client import HTTPException
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from pydantic import BaseModel
-from sqlmodel import select
 
-from database import init_db, async_session, Job
+from repository import JobRepository
+
+from database import init_db, Job
 from celery_app import search_books_task
 
 
@@ -16,6 +17,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+job_repo = JobRepository()
+
 
 class SearchRequest(BaseModel):
     query: str
@@ -23,26 +26,20 @@ class SearchRequest(BaseModel):
 
 @app.post("/jobs")
 async def create_job(request: SearchRequest):
-    async with async_session() as session:
-        job = Job(query=request.query)
-        session.add(job)
-        await session.commit()
-        await session.refresh(job)
-        job_id = job.id
-    search_books_task.delay(job_id, request.query)
+    job = await job_repo.create(request.query)
+    search_books_task.delay(job.id, request.query)
 
-    return {"job_id": job_id, "status": "PENDING"}
+    return {"job_id": job.id, "status": "PENDING"}
 
 
 @app.get("/jobs/{job_id}")
 async def get_job(job_id: str):
-    async with async_session() as session:
-        job = await session.get(Job, job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="Job not found")
-        return {
-            "job_id": job.id,
-            "query": job.query,
-            "status": job.status,
-            "result": job.result,
-        }
+    job = await job_repo.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {
+        "job_id": job.id,
+        "query": job.query,
+        "status": job.status,
+        "result": job.result,
+    }

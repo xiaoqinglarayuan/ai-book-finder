@@ -4,7 +4,7 @@ from celery import Celery
 from groq import Groq
 from dotenv import load_dotenv
 
-from database import async_session, Job
+from repository import JobRepository
 
 load_dotenv()
 
@@ -15,6 +15,8 @@ celery_app = Celery(
 )
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+job_repo = JobRepository()
 
 
 @celery_app.task
@@ -33,15 +35,5 @@ def search_books_task(job_id: str, query: str):
 
     result_text = response.choices[0].message.content
 
-    asyncio.run(update_job(job_id, result_text))
+    asyncio.run(job_repo.update_result(job_id, result_text))
     return result_text
-
-
-async def update_job(job_id: str, result_text: str):
-    async with async_session() as session:
-        job = await session.get(Job, job_id)
-        if job:
-            job.status = "SUCCESS"
-            job.result = result_text
-            session.add(job)
-            await session.commit()
