@@ -6,7 +6,7 @@ load_dotenv()
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-user_query = "我想知道谷爱凌喜欢看什么书？"
+user_query = "我想知道谷爱凌喜欢"
 
 response = client.chat.completions.create(
     model="llama-3.3-70b-versatile",
