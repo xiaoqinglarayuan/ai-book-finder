@@ -1,6 +1,5 @@
 from contextlib import asynccontextmanager
-from http.client import HTTPException
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from repository import JobRepository
@@ -22,12 +21,13 @@ job_repo = JobRepository()
 
 class SearchRequest(BaseModel):
     query: str
+    job_type: str = "simple"  # ← 新增,默认 simple(向后兼容)
 
 
 @app.post("/jobs")
 async def create_job(request: SearchRequest):
-    job = await job_repo.create(request.query)
-    search_books_task.delay(job.id, request.query)
+    job = await job_repo.create(request.query, request.job_type)
+    search_books_task.delay(job.id, request.query, request.job_type)
 
     return {"job_id": job.id, "status": "PENDING"}
 

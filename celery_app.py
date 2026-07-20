@@ -30,7 +30,13 @@ arq 不需要这个桥(它原生异步),但你用 Celery 所以需要
 
 
 @celery_app.task
-def search_books_task(job_id: str, query: str):
-    result_text = llm.recommend(query)
+def search_books_task(job_id: str, query: str, job_type: str = "simple"):
+    if job_type == "simple":
+        result_text = llm.recommend(query)
+    elif job_type == "rag":
+        result_text = f"[RAG placeholder] would run Self-RAG on: {query}"
+    else:
+        result_text = f"Unknown job_type: {job_type}"
+
     asyncio.run(job_repo.update_result(job_id, result_text))
     return result_text
