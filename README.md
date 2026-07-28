@@ -9,9 +9,7 @@ queue → worker → database loop dispatches multiple **job types** (a direct
 LLM call, or RAG retrieval) and could extend to any AI task.
 
 ## Architecture
-
-​```
-
+```
 Client → POST /jobs → PostgreSQL (PENDING) → Redis queue → Celery worker
 
 Worker dispatches by job_type:
@@ -22,8 +20,9 @@ Worker dispatches by job_type:
 Worker → PostgreSQL (SUCCESS/FAILED + result + eval metrics)
 
 Client → GET /jobs/{id} → status, result, latency, tokens, cost
+```
 
-​```
+
 
 The RAG book corpus is embedded **offline** (`seed_books.py`) into pgvector;
 at query time the nearest books are retrieved and passed to the LLM as context.
