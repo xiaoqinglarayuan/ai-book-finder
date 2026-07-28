@@ -7,7 +7,7 @@ load_dotenv()
 
 
 class LLMProvider(Protocol):
-    def recommend(self, query: str) -> str:
+    def recommend(self, query: str) -> dict:
         pass
 
 
@@ -15,7 +15,7 @@ class GroqProvider:
     def __init__(self):
         self.client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-    def recommend(self, query: str) -> str:
+    def recommend(self, query: str) -> dict:
         response = self.client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=[
@@ -28,9 +28,17 @@ class GroqProvider:
             temperature=0.3,
         )
 
-        return response.choices[0].message.content
+        return {
+            "text": response.choices[0].message.content,
+            "input_tokens": response.usage.prompt_tokens,
+            "output_tokens": response.usage.completion_tokens,
+        }
 
 
 class FakeProvider:
-    def recommend(self, query: str) -> str:
-        return f"[假数据] 针对'{query}'推荐:1.《测试书A》 2.《测试书B》 3.《测试书C》"
+    def recommend(self, query: str) -> dict:
+        return {
+            "text": f"[假数据] 针对'{query}'推荐:1.《测试书A》 2.《测试书B》 3.《测试书C》",
+            "input_tokens": 0,
+            "output_tokens": 0,
+        }

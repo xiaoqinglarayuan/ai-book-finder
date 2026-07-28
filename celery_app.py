@@ -8,6 +8,7 @@ from llm_provider import GroqProvider, FakeProvider
 from repository import JobRepository
 from retriever import retrieve_books
 from asgiref.sync import async_to_sync
+import time
 
 load_dotenv()
 
@@ -33,22 +34,42 @@ llm = GroqProvider()
 
 @celery_app.task
 def search_books_task(job_id: str, query: str, job_type: str = "simple"):
-    if job_type == "simple":
-        result_text = llm.recommend(query)
-    elif job_type == "rag":
-        books = async_to_sync(retrieve_books)(query, 3)
-        context = "\n".join(f"- {b['title']}: {b['description']}" for b in books)
-        prompt = (
-            f"You are a book recommendation assistant. "
-            f"Based on the following books, answer the user's request. \n\n"
-            f"Relevant books: \n{context}\n\n"
-            f"User request: {query}\n\n"
-            f"Recommend from these books and explain why."
-        )
-        result_text = llm.recommend(prompt)
+    start = time.time()
+    error_type = None
+    input_tokens = output_tokens = 0
 
-    else:
-        result_text = f"Unknown job_type: {job_type}"
+    try:
+        if job_type == "simple":
+            out = llm.recommend(query)
+        elif job_type == "rag":
+            books = async_to_sync(retrieve_books)(query, 3)
+            context = "\n".join(f" - {b['title']}: {b['description']}" for b in books)
+            prompt = (
+                f"You are a book recommendation assistant...\n\n"
+                f"Relevant books:\n{context}\n\nUser request: {query}\n\n"
+                f"Recommend from these books and explain why."
+            )
+            out = llm.recommend(prompt)
+        else:
+            out = {
+                "text": f"Unknown job_type: {job_type}",
+                "input_tokens": 0,
+                "output_tokens": 0,
+            }
 
-    async_to_sync(job_repo.update_result)(job_id, result_text)
+        result_text = out["text"]
+        input_tokens = out["input_tokens"]
+        output_tokens = out["output_tokens"]
+
+    except Exception as e:
+        result_text = f"Error: {e}"
+        error_type = type(e).__name__
+
+    latency_ms = int((time.time() - start) * 1000)
+    cost = (input_tokens * 0.59 + output_tokens * 0.79) / 1_000_000
+
+    async_to_sync(job_repo.update_result)(
+        job_id, result_text, latency_ms, input_tokens, output_tokens, cost, error_type
+    )
+
     return result_text

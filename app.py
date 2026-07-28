@@ -40,6 +40,12 @@ async def get_job(job_id: str):
     return {
         "job_id": job.id,
         "query": job.query,
+        "job_type": job.job_type,
         "status": job.status,
         "result": job.result,
+        "latency_ms": job.latency_ms,
+        "input_tokens": job.input_tokens,
+        "output_tokens": job.output_tokens,
+        "estimated_cost": job.estimated_cost,
+        "error_type": job.error_type,
     }

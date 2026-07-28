@@ -26,7 +26,16 @@ class JobRepository:
     #             session.add(job)
     #             await session.commit()
 
-    async def update_result(self, job_id: str, result_text: str) -> None:
+    async def update_result(
+        self,
+        job_id: str,
+        result_text: str,
+        latency_ms: int | None = None,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        estimated_cost: float | None = None,
+        error_type: str | None = None,
+    ) -> None:
         # 每次调用建一个新引擎,绑定当前 loop,用完就 dispose
         engine = create_async_engine(Config.DATABASE_URL)
         session_maker = async_sessionmaker(
@@ -35,8 +44,14 @@ class JobRepository:
         async with session_maker() as session:
             job = await session.get(Job, job_id)
             if job:
-                job.status = "SUCCESS"
+                job.status = "FAILED" if error_type else "SUCCESS"
                 job.result = result_text
+                job.latency_ms = latency_ms
+                job.input_tokens = input_tokens
+                job.output_tokens = output_tokens
+                job.estimated_cost = estimated_cost
+                job.error_type = error_type
                 session.add(job)
                 await session.commit()
+
         await engine.dispose()

@@ -14,6 +14,13 @@ class Job(SQLModel, table=True):
     job_type: str = Field(default="simple")
     status: str = Field(default="PENDING")
     result: str | None = Field(default=None)
+
+    latency_ms: int | None = Field(default=None)
+    input_tokens: int | None = Field(default=None)
+    output_tokens: int | None = Field(default=None)
+    estimated_cost: int | None = Field(default=None)
+    error_type: int | None = Field(default=None)
+
     created_at: datetime = Field(default_factory=datetime.now)
 
 
