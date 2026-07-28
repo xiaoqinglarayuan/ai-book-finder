@@ -1,167 +1,125 @@
-# AI Book Finder
+# AI Book Finder — Async LLM Job Platform
 
-An asynchronous natural-language book recommendation service. Users describe the kind of book they want in plain language, and the system uses an LLM to generate recommendations. Requests are processed asynchronously through a task queue so the API stays responsive under load, and results are persisted to PostgreSQL.
+A production-style backend that runs LLM-powered book recommendations as
+**asynchronous background jobs**, with built-in **evaluation metrics**
+(latency, token usage, cost) recorded for every request.
 
-Built with FastAPI, Celery, Redis, PostgreSQL, and Groq — designed around a clean, layered architecture with a pluggable LLM provider abstraction.
-
-## Why this design
-
-A naive implementation would call the LLM directly inside the request handler and make the user wait several seconds for a response. This project instead offloads the LLM call to a background worker: the API accepts a request, creates a job record, enqueues the work, and immediately returns a `job_id`. The client polls a separate endpoint for the result. This keeps the API fast and lets workers scale independently of the web layer.
+Built as the foundation for a general AI workflow platform: the same
+queue → worker → database loop dispatches multiple **job types** (a direct
+LLM call, or RAG retrieval) and could extend to any AI task.
 
 ## Architecture
 
-```
-Client
-  │  POST /jobs  { "query": "..." }
-  ▼
-FastAPI  ──①──►  PostgreSQL        (create job record, status=PENDING)
-  │  ②
-  ▼
-Redis (broker)  ──►  Celery Worker  ──③──►  LLM Provider (Groq)
-                          │  ④
-                          ▼
-                     PostgreSQL      (update job, status=SUCCESS, result=...)
+​```
+Client → POST /jobs → PostgreSQL (PENDING) → Redis queue → Celery worker
 
-Client
-  │  GET /jobs/{job_id}
-  ▼
-FastAPI  ◄──  PostgreSQL            (read job status + result)
-```
+Worker dispatches by job_type:
+  simple → Groq LLM
+  rag    → query → OpenAI embedding → pgvector retrieval (cosine)
+                 → context prompt → Groq generation
 
-1. `POST /jobs` writes a `PENDING` job to PostgreSQL and returns its `job_id`.
-2. The task is enqueued to Redis and the request returns immediately — no waiting on the LLM.
-3. A Celery worker picks up the task and calls the LLM provider.
-4. The worker writes the result back to PostgreSQL. The client retrieves it via `GET /jobs/{job_id}`.
+Worker → PostgreSQL (SUCCESS/FAILED + result + eval metrics)
 
-PostgreSQL is the single source of truth for job state; Redis is used only as the message broker between the API and the workers.
+Client → GET /jobs/{id} → status, result, latency, tokens, cost
+​```
 
-## Project structure
+The RAG book corpus is embedded **offline** (`seed_books.py`) into pgvector;
+at query time the nearest books are retrieved and passed to the LLM as context.
 
-The codebase is organized by responsibility rather than by file type, so each module has a single job:
+## Features
 
-| File | Responsibility |
-|------|----------------|
-| `app.py` | HTTP layer — routes, request/response handling only |
-| `celery_app.py` | Task orchestration — defines the background job and its flow |
-| `llm_provider.py` | LLM abstraction — the provider contract and its implementations |
-| `repository.py` | Data access — all database reads and writes for jobs |
-| `database.py` | Database connection and the `Job` model |
-| `config.py` | Configuration loaded from environment variables |
+- **Async job processing** — `POST /jobs` returns immediately with a
+  `job_id`; the LLM work runs in a background Celery worker, so slow model
+  calls never block the API.
+- **Multiple job types** — `simple` (direct LLM recommendation) and `rag`
+  (semantic retrieval over a book corpus, then generation), dispatched by a
+  `job_type` field.
+- **RAG with pgvector** — book descriptions are embedded with OpenAI
+  `text-embedding-3-small` and stored in Postgres. At query time the user's
+  query is embedded and the nearest books are retrieved via cosine distance
+  (`<=>`), then passed to the LLM as grounding context.
+- **Evaluation metrics per job** — every job records `latency_ms`,
+  `input_tokens`, `output_tokens`, `estimated_cost`, and `error_type`,
+  making the platform observable and cost-aware.
+- **Pluggable LLM providers** — a `Protocol`-based abstraction lets you swap
+  providers (Groq for generation, or a fake provider for offline testing)
+  without changing the calling code.
+- **Interactive API docs** — FastAPI's auto-generated Swagger UI at `/docs`.
 
-### Pluggable LLM providers (Strategy pattern)
+## Tech Stack
 
-The LLM integration is defined by a `Protocol` (`LLMProvider`) that any provider implements:
+| Layer            | Choice                                   |
+|------------------|------------------------------------------|
+| API              | FastAPI (async)                          |
+| Task queue       | Celery + Redis                           |
+| Database         | PostgreSQL + pgvector                    |
+| ORM              | SQLModel (async SQLAlchemy)              |
+| LLM (generation) | Groq (`llama-3.3-70b-versatile`)         |
+| Embeddings       | OpenAI (`text-embedding-3-small`, 1536d) |
 
-```python
-class LLMProvider(Protocol):
-    def recommend(self, query: str) -> str: ...
-```
+## Running Locally
 
-`GroqProvider` is the production implementation. A `FakeProvider` returns canned data with no network calls, which makes it possible to run and test the full pipeline offline without hitting the real API. Swapping providers is a one-line change — the task logic that calls `llm.recommend(query)` never changes. This decouples business logic from any specific LLM vendor.
+​```bash
+# 1. Start Redis (Docker) and PostgreSQL, then enable pgvector:
+psql -U postgres -d ai_book_finder -c "CREATE EXTENSION IF NOT EXISTS vector;"
 
-## Tech stack
+# 2. Install dependencies
+uv pip install -r requirements.txt
 
-- **FastAPI** — async web framework
-- **Celery + Redis** — asynchronous task queue and message broker
-- **PostgreSQL + SQLModel** — persistent job storage with async SQLAlchemy
-- **Groq** — LLM inference (OpenAI-compatible API)
+# 3. Configure environment (create a .env file)
+#    GROQ_API_KEY=...
+#    OPENAI_API_KEY=...
+#    DATABASE_URL=postgresql+asyncpg://...
 
-## Getting started
+# 4. Seed the book corpus (creates the books table + embeddings)
+python seed_books.py
 
-### Prerequisites
+# 5. Start the worker and API in separate terminals
+uv run celery -A celery_app worker -l info
+uv run uvicorn app:app --reload
 
-- Python 3.13
-- PostgreSQL (running locally)
-- Docker (for Redis) or a local Redis instance
-- A Groq API key ([console.groq.com](https://console.groq.com))
+# 6. Open the interactive docs and submit a job
+open http://localhost:8000/docs
+​```
 
-### Setup
+Example request:
 
-```bash
-# Clone and enter the project
-git clone https://github.com/xiaoqinglarayuan/ai-book-finder.git
-cd ai-book-finder
+​```json
+POST /jobs
+{ "query": "I want a suspenseful murder mystery", "job_type": "rag" }
+​```
 
-# Create and activate a virtual environment
-python3 -m venv env
-source env/bin/activate
+## Technical Notes
 
-# Install dependencies
-pip install -r requirements.txt
-```
+**Bridging async DB access inside a synchronous Celery task.**
+Celery tasks run synchronously, but the app uses an async database engine.
+An initial implementation called `asyncio.run()` inside the task, which
+spins up a fresh event loop on every call. This conflicted with the async
+engine's connection pool — connections bound to a previous (now-destroyed)
+loop raised `Future attached to a different loop`.
 
-Create a `.env` file in the project root (see `.env.example`):
+The fix uses `asgiref.async_to_sync`, which reuses a persistent loop rather
+than creating a new one per task. Cleaner long-term options would be a
+synchronous DB driver in the worker, or migrating to
+[arq](https://github.com/samuelcolvin/arq) — an async-native queue that
+removes the need for this bridge entirely.
 
-```
-GROQ_API_KEY=your_groq_api_key_here
-DATABASE_URL=postgresql+asyncpg://<user>@localhost:5432/ai_book_finder
-```
+## Known Limitations
 
-Create the PostgreSQL database:
-
-```bash
-psql -U postgres -c "CREATE DATABASE ai_book_finder;"
-```
-
-Start Redis (via Docker):
-
-```bash
-docker run -d --name redis-ai -p 6379:6379 redis
-```
-
-### Running
-
-The app needs three processes running at once. Open three terminals (all with the virtual environment activated):
-
-```bash
-# Terminal 1 — Redis is already running in Docker
-
-# Terminal 2 — Celery worker
-python -m celery -A celery_app worker -l info
-
-# Terminal 3 — FastAPI server
-python -m uvicorn app:app --reload
-```
-
-The database tables are created automatically on startup.
-
-### Usage
-
-Open the interactive API docs at [http://localhost:8000/docs](http://localhost:8000/docs).
-
-**Submit a job:**
-
-```bash
-curl -X POST http://localhost:8000/jobs \
-  -H "Content-Type: application/json" \
-  -d '{"query": "a lighthearted mystery novel"}'
-```
-
-Response:
-
-```json
-{ "job_id": "8430fd30-85e4-4ac7-9eed-57c0a3fbd887", "status": "PENDING" }
-```
-
-**Check the result:**
-
-```bash
-curl http://localhost:8000/jobs/8430fd30-85e4-4ac7-9eed-57c0a3fbd887
-```
-
-Response:
-
-```json
-{
-  "job_id": "8430fd30-85e4-4ac7-9eed-57c0a3fbd887",
-  "query": "a lighthearted mystery novel",
-  "status": "SUCCESS",
-  "result": "1. ..."
-}
-```
+- **No schema migrations** — the schema is created via `create_all`, so
+  adding columns currently requires dropping the table. Production would use
+  Alembic.
+- **Celery `task_id` and job `id` are separate** — job cancellation would
+  require storing the Celery task id alongside the job record.
+- **Cost precision** — `estimated_cost` for small jobs rounds toward 0 in
+  JSON output; storing micro-dollars or more decimal places would improve
+  readability.
 
 ## Roadmap
 
-- Unit tests using `FakeProvider` for offline, deterministic testing
-- Error handling and retries for LLM failures
-- Matching recommendations against a real book database
+- A third `agentic` job type: multi-step orchestration
+  (retrieve → generate → validate → retry → store).
+- Retry / cancel logic for failed jobs.
+- A dashboard listing all jobs with their eval metrics.
+- Multi-model comparison (run the same query across providers, compare
+  latency / cost / quality).
