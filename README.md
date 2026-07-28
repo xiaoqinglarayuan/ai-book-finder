@@ -60,7 +60,8 @@ at query time the nearest books are retrieved and passed to the LLM as context.
 
 ## Running Locally
 
-​```bash
+```
+bash
 # 1. Start Redis (Docker) and PostgreSQL, then enable pgvector:
 psql -U postgres -d ai_book_finder -c "CREATE EXTENSION IF NOT EXISTS vector;"
 
@@ -81,7 +82,7 @@ uv run uvicorn app:app --reload
 
 # 6. Open the interactive docs and submit a job
 open http://localhost:8000/docs
-​```
+```
 
 Example request:
 
