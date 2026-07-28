@@ -35,6 +35,7 @@ class JobRepository:
         output_tokens: int | None = None,
         estimated_cost: float | None = None,
         error_type: str | None = None,
+        retry_count=0,
     ) -> None:
         # 每次调用建一个新引擎,绑定当前 loop,用完就 dispose
         engine = create_async_engine(Config.DATABASE_URL)
@@ -51,6 +52,7 @@ class JobRepository:
                 job.output_tokens = output_tokens
                 job.estimated_cost = estimated_cost
                 job.error_type = error_type
+                job.retry_count = retry_count
                 session.add(job)
                 await session.commit()
 

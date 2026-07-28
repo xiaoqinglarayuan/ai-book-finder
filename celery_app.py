@@ -57,7 +57,6 @@ def search_books_task(job_id: str, query: str, job_type: str = "simple"):
             context = "\n".join(f"- {b['title']}: {b['description']}" for b in books)
 
             max_retries = 2
-            retry_count = 0
             result_text = ""
             total_input = total_output = 0
 
@@ -101,7 +100,14 @@ def search_books_task(job_id: str, query: str, job_type: str = "simple"):
     cost = (input_tokens * 0.59 + output_tokens * 0.79) / 1_000_000
 
     async_to_sync(job_repo.update_result)(
-        job_id, result_text, latency_ms, input_tokens, output_tokens, cost, error_type
+        job_id,
+        result_text,
+        latency_ms,
+        input_tokens,
+        output_tokens,
+        cost,
+        error_type,
+        retry_count,
     )
 
     return result_text

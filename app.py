@@ -48,4 +48,5 @@ async def get_job(job_id: str):
         "output_tokens": job.output_tokens,
         "estimated_cost": job.estimated_cost,
         "error_type": job.error_type,
+        "retry_count": job.retry_count,
     }
