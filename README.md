@@ -46,6 +46,8 @@ at query time the nearest books are retrieved and passed to the LLM as context.
   providers (Groq for generation, or a fake provider for offline testing)
   without changing the calling code.
 - **Interactive API docs** — FastAPI's auto-generated Swagger UI at `/docs`.
+- **Agentic job type** — multi-step orchestration: retrieve → generate →
+  grounding check → retry. Records `retry_count` per job.
 
 ## Tech Stack
 
@@ -106,6 +108,12 @@ synchronous DB driver in the worker, or migrating to
 [arq](https://github.com/samuelcolvin/arq) — an async-native queue that
 removes the need for this bridge entirely.
 
+**Grounding check tradeoff.** The agentic job verifies output with simple
+string matching (does the recommendation mention a retrieved book?). This
+catches fabricated out-of-corpus books but not in-corpus-but-poor
+recommendations. A stricter LLM-based relevance grader would improve quality
+at the cost of extra API calls per job.
+
 ## Known Limitations
 
 - **No schema migrations** — the schema is created via `create_all`, so
@@ -119,8 +127,6 @@ removes the need for this bridge entirely.
 
 ## Roadmap
 
-- A third `agentic` job type: multi-step orchestration
-  (retrieve → generate → validate → retry → store).
 - Retry / cancel logic for failed jobs.
 - A dashboard listing all jobs with their eval metrics.
 - Multi-model comparison (run the same query across providers, compare
