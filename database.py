@@ -21,6 +21,8 @@ class Job(SQLModel, table=True):
     estimated_cost: int | None = Field(default=None)
     error_type: int | None = Field(default=None)
 
+    retry_count: int | None = Field(default=0)
+
     created_at: datetime = Field(default_factory=datetime.now)
 
 

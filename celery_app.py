@@ -36,6 +36,7 @@ llm = GroqProvider()
 def search_books_task(job_id: str, query: str, job_type: str = "simple"):
     start = time.time()
     error_type = None
+    retry_count = 0  # default 0(simple/rag 不重试就是 0)
     input_tokens = output_tokens = 0
 
     try:
@@ -50,6 +51,37 @@ def search_books_task(job_id: str, query: str, job_type: str = "simple"):
                 f"Recommend from these books and explain why."
             )
             out = llm.recommend(prompt)
+        elif job_type == "agentic":
+            books = async_to_sync(retrieve_books)(query, 3)
+            book_titles = [b["title"] for b in books]
+            context = "\n".join(f"- {b['title']}: {b['description']}" for b in books)
+
+            max_retries = 2
+            retry_count = 0
+            result_text = ""
+            total_input = total_output = 0
+
+            while retry_count <= max_retries:
+                prompt = (
+                    f"You are a book recommendation assistant. Recommend ONLY from these books (use exact titles):\n{context}\n\n"
+                    f"User request: {query}\n\n"
+                    f"Recommend and explain why."
+                )
+                out = llm.recommend(prompt)
+                result_text = out["text"]
+                total_input += out["input_tokens"]
+                total_output += out["output_tokens"]
+
+                grounded = any(title in result_text for title in book_titles)
+                if grounded:
+                    break
+                retry_count += 1
+            out = {
+                "text": result_text,
+                "input_tokens": total_input,
+                "output_tokens": total_output,
+            }
+
         else:
             out = {
                 "text": f"Unknown job_type: {job_type}",
